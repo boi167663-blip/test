@@ -26,27 +26,29 @@ function showError(e){console.error(e);errorEl.style.display='block';errorEl.tex
 function centerAndFit(){
  if(!app||!momiji||!fitContainer)return;
  try{
-  // Reset the wrapper before measuring the Spine object's actual rendered bounds in canvas coordinates.
-  fitContainer.position.set(0,0);fitContainer.scale.set(1);momiji.position.set(0,0);momiji.pivot.set(0,0);momiji.scale.set(1);
-  // Let PixiJS perform its normal render-time transform update. Calling
-  // updateTransform() directly here is unsafe in PixiJS 7 because it expects
-  // an internally supplied parent transform.
-  app.renderer.render(app.stage);
-  const b=momiji.getBounds();
-  if(!b||![b.x,b.y,b.width,b.height].every(Number.isFinite)||b.width<1||b.height<1){status('Waiting for visible Spine bounds…');return}
+  // Measure the Spine object in its own local coordinate space. Do not call
+  // updateTransform(), getBounds(), or renderer.render() manually: PixiJS
+  // owns the transform lifecycle and performs it during its normal ticker.
+  const b=momiji.getLocalBounds();
+  if(!b||![b.x,b.y,b.width,b.height].every(Number.isFinite)||b.width<1||b.height<1){
+   status('Waiting for visible Spine bounds…');return;
+  }
   const w=app.renderer.width,h=app.renderer.height;
   const safeTop=Math.min(145,Math.max(90,h*.17)),safeBottom=32;
   const usableW=w*.94,usableH=Math.max(100,h-safeTop-safeBottom);
   const scale=Math.min(usableW/b.width,usableH/b.height);
   const targetX=w/2,targetY=safeTop+(h-safeTop-safeBottom)/2;
-  // Scale and translate the parent using the measured global centre; leave the Spine pivot untouched.
+  // Put the local-bounds centre at the wrapper origin, then place the wrapper
+  // at the centre of the available screen area.
+  momiji.pivot.set(b.x+b.width/2,b.y+b.height/2);
+  momiji.position.set(0,0);
   fitContainer.scale.set(scale);
-  fitContainer.position.set(targetX-(b.x+b.width/2)*scale,targetY-(b.y+b.height/2)*scale);
+  fitContainer.position.set(targetX,targetY);
   fitContainer.visible=true;
-  status(`Centered using rendered bounds • ${Math.round(b.width)} × ${Math.round(b.height)} • scale ${scale.toFixed(3)}`);
+  status(`Centered • ${Math.round(b.width)} × ${Math.round(b.height)} source units • scale ${scale.toFixed(3)}`);
  }catch(e){showError(e)}
 }
-function playAnimation(name){if(!momiji||!name)return;currentAnimation=name;momiji.state.setAnimation(0,name,true);momiji.state.timeScale=1;paused=false;playButton.textContent='Pause';status('Playing animation: '+name);requestAnimationFrame(()=>requestAnimationFrame(centerAndFit))}
+function playAnimation(name){if(!momiji||!name)return;currentAnimation=name;momiji.state.setAnimation(0,name,true);momiji.state.timeScale=1;paused=false;playButton.textContent='Pause';status('Playing animation: '+name);requestAnimationFrame(centerAndFit)}
 try{
  status('Loading PixiJS and Spine 3.8 runtime…');
  const PIXI=await import('https://esm.sh/pixi.js@7.4.3');
@@ -65,7 +67,7 @@ try{
  playButton.addEventListener('click',()=>{paused=!paused;momiji.state.timeScale=paused?0:1;playButton.textContent=paused?'Play':'Pause';status((paused?'Paused: ':'Playing: ')+currentAnimation)});
  resetButton.addEventListener('click',()=>playAnimation(animationSelect.value));fitButton.addEventListener('click',centerAndFit);
  let resizeFrame=0;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{app.renderer.resize(window.innerWidth,window.innerHeight);centerAndFit()})});
- playAnimation(names[0]);app.ticker.addOnce(()=>requestAnimationFrame(centerAndFit));
+ playAnimation(names[0]);app.ticker.addOnce(()=>centerAndFit());
 }catch(e){showError(e)}
 </script>
 </body></html>
