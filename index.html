@@ -28,7 +28,10 @@ function centerAndFit(){
  try{
   // Reset the wrapper before measuring the Spine object's actual rendered bounds in canvas coordinates.
   fitContainer.position.set(0,0);fitContainer.scale.set(1);momiji.position.set(0,0);momiji.pivot.set(0,0);momiji.scale.set(1);
-  app.stage.updateTransform();momiji.updateTransform();
+  // Let PixiJS perform its normal render-time transform update. Calling
+  // updateTransform() directly here is unsafe in PixiJS 7 because it expects
+  // an internally supplied parent transform.
+  app.renderer.render(app.stage);
   const b=momiji.getBounds();
   if(!b||![b.x,b.y,b.width,b.height].every(Number.isFinite)||b.width<1||b.height<1){status('Waiting for visible Spine bounds…');return}
   const w=app.renderer.width,h=app.renderer.height;
