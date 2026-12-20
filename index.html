@@ -8,97 +8,72 @@
 :root{color-scheme:dark;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101522;color:#f5f7ff}
 #stage{position:fixed;inset:0;width:100%;height:100%;overflow:hidden}#stage canvas{display:block;width:100%;height:100%;touch-action:manipulation}
-#panel{position:fixed;z-index:5;left:10px;right:10px;top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid #ffffff24;border-radius:14px;background:#111827ed;backdrop-filter:blur(12px)}
+#panel{position:fixed;z-index:5;left:10px;right:10px;top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid #ffffff24;border-radius:14px;background:#111827ed;backdrop-filter:blur(12px);transition:opacity .2s,transform .2s}
 button,select{font:inherit;color:#f5f7ff;background:#283449;border:1px solid #ffffff30;border-radius:9px;padding:8px 11px;max-width:100%}button:disabled,select:disabled{opacity:.45}
 #status{font-size:12px;color:#d7e0f1;flex:1 1 100%;min-height:18px;overflow-wrap:anywhere}#hint{position:fixed;bottom:10px;left:10px;right:10px;text-align:center;color:#c6d0e4;font-size:12px;text-shadow:0 1px 4px #000;pointer-events:none}
 #error{display:none;position:fixed;z-index:10;left:10px;right:10px;bottom:42px;max-height:34vh;overflow:auto;padding:12px;border:1px solid #ff7777;background:#351c27;color:#fff;border-radius:12px;font-size:12px;white-space:pre-wrap}
+#exitFullscreen{display:none;position:fixed;z-index:20;right:14px;top:calc(14px + env(safe-area-inset-top));padding:10px 14px;background:#111827eF;border:1px solid #ffffff55;border-radius:12px;font-weight:700}
+body.fullscreen #panel,body.fullscreen #hint{opacity:0;pointer-events:none;transform:translateY(-12px)}
+body.fullscreen #exitFullscreen{display:block}
 </style>
 </head>
 <body>
 <div id="stage"></div>
-<div id="panel"><strong>Momiji • Spine 3.8 test</strong><select id="animation" disabled aria-label="Animation"><option>Loading…</option></select><button id="play" disabled>Pause</button><button id="reset" disabled>Restart</button><button id="fit" disabled>Recenter</button><button id="drag" disabled>Move L2D: Off</button><div id="status">Starting renderer…</div></div>
-<div id="error"></div><div id="hint">Keep index.html, the .skel, .atlas and both original PNGs together in the same folder.</div>
+<div id="panel"><strong>Momiji • Spine 3.8 test</strong><select id="animation" disabled aria-label="Animation"><option>Loading…</option></select><button id="play" disabled>Pause</button><button id="reset" disabled>Restart</button><button id="fit" disabled>Recenter</button><button id="drag" disabled>Move L2D: Off</button><button id="fullscreen" disabled>Full screen</button><div id="status">Starting renderer…</div></div>
+<button id="exitFullscreen" type="button">Exit full screen</button>
+<div id="error"></div><div id="hint">Touch Momiji's head to pat. Keep the .skel, .atlas and both original PNGs beside index.html.</div>
 <script type="module">
-const statusEl=document.getElementById('status'),errorEl=document.getElementById('error'),animationSelect=document.getElementById('animation'),playButton=document.getElementById('play'),resetButton=document.getElementById('reset'),fitButton=document.getElementById('fit'),dragButton=document.getElementById('drag');
+const statusEl=document.getElementById('status'),errorEl=document.getElementById('error'),animationSelect=document.getElementById('animation'),playButton=document.getElementById('play'),resetButton=document.getElementById('reset'),fitButton=document.getElementById('fit'),dragButton=document.getElementById('drag'),fullscreenButton=document.getElementById('fullscreen'),exitFullscreenButton=document.getElementById('exitFullscreen');
 let app=null,momiji=null,fitContainer=null,paused=false,currentAnimation='',dragMode=false,dragPointer=null,dragStartX=0,dragStartY=0,containerStartX=0,containerStartY=0;
+let idleAnimation='',patting=false,patPointer=null,headBone=null,headBase=null,headTargetX=0,headTargetY=0,headCurrentX=0,headCurrentY=0,headCurrentRotation=0,headBaseRotation=0;
 function status(s){statusEl.textContent=s}
 function showError(e){console.error(e);errorEl.style.display='block';errorEl.textContent='Loading error:\n'+(e?.stack||e?.message||String(e));status('Could not load Momiji. See error details below.')}
 function centerAndFit(){
  if(!app||!momiji||!fitContainer)return;
- try{
-  // Measure the Spine object in its own local coordinate space. Do not call
-  // updateTransform(), getBounds(), or renderer.render() manually: PixiJS
-  // owns the transform lifecycle and performs it during its normal ticker.
-  const b=momiji.getLocalBounds();
-  if(!b||![b.x,b.y,b.width,b.height].every(Number.isFinite)||b.width<1||b.height<1){
-   status('Waiting for visible Spine bounds…');return;
-  }
-  const w=app.renderer.width,h=app.renderer.height;
-  const safeTop=Math.min(145,Math.max(90,h*.17)),safeBottom=32;
-  const usableW=w*.94,usableH=Math.max(100,h-safeTop-safeBottom);
-  const scale=Math.min(usableW/b.width,usableH/b.height);
-  const targetX=w/2,targetY=safeTop+(h-safeTop-safeBottom)/2;
-  // Put the local-bounds centre at the wrapper origin, then place the wrapper
-  // at the centre of the available screen area.
-  momiji.pivot.set(b.x+b.width/2,b.y+b.height/2);
-  momiji.position.set(0,0);
-  fitContainer.scale.set(scale);
-  fitContainer.position.set(targetX,targetY);
-  fitContainer.visible=true;
+ try{const b=momiji.getLocalBounds();if(!b||![b.x,b.y,b.width,b.height].every(Number.isFinite)||b.width<1||b.height<1){status('Waiting for visible Spine bounds…');return;}
+  const w=app.renderer.width,h=app.renderer.height,safeTop=Math.min(145,Math.max(90,h*.17)),safeBottom=32,usableW=w*.94,usableH=Math.max(100,h-safeTop-safeBottom),scale=Math.min(usableW/b.width,usableH/b.height),targetX=w/2,targetY=safeTop+(h-safeTop-safeBottom)/2;
+  momiji.pivot.set(b.x+b.width/2,b.y+b.height/2);momiji.position.set(0,0);fitContainer.scale.set(scale);fitContainer.position.set(targetX,targetY);fitContainer.visible=true;
   status(`Centered • ${Math.round(b.width)} × ${Math.round(b.height)} source units • scale ${scale.toFixed(3)}`);
  }catch(e){showError(e)}
 }
-function playAnimation(name){if(!momiji||!name)return;currentAnimation=name;momiji.state.setAnimation(0,name,true);momiji.state.timeScale=1;paused=false;playButton.textContent='Pause';status('Playing animation: '+name);requestAnimationFrame(centerAndFit)}
+function playAnimation(name,loop=true){if(!momiji||!name)return;currentAnimation=name;momiji.state.setAnimation(0,name,loop);momiji.state.timeScale=1;paused=false;playButton.textContent='Pause';status('Playing animation: '+name);requestAnimationFrame(centerAndFit)}
+function restoreHead(){headTargetX=0;headTargetY=0;headCurrentX=0;headCurrentY=0;headCurrentRotation=0;if(headBone&&headBase){headBone.x=headBase.x;headBone.y=headBase.y;headBone.rotation=headBase.rotation;}}
+function startPat(pointerId){if(!momiji||!momiji.spineData.findAnimation('dev-pat'))return;patting=true;patPointer=pointerId;restoreHead();playAnimation('dev-pat',true);status(headBone?'Forehead patting • move your finger to guide her head':'Forehead patting • animation active (no obvious head bone found)')}
+function endPat(){if(!patting)return;patting=false;patPointer=null;restoreHead();if(momiji.spineData.findAnimation('dev-pat-end')){currentAnimation='dev-pat-end';momiji.state.setAnimation(0,'dev-pat-end',false);if(idleAnimation)momiji.state.addAnimation(0,idleAnimation,true,0);status('Pat finished • playing dev-pat-end');}else if(idleAnimation){playAnimation(idleAnimation,true)} }
+function pointerToLocal(clientX,clientY){const scale=fitContainer?.scale?.x||1;return{x:(clientX-fitContainer.position.x)/scale+momiji.pivot.x,y:(clientY-fitContainer.position.y)/scale+momiji.pivot.y}}
+function isHeadTouch(clientX,clientY){const b=momiji.getLocalBounds(),p=pointerToLocal(clientX,clientY);const top=b.y+b.height*.43;return p.x>=b.x+b.width*.18&&p.x<=b.x+b.width*.82&&p.y>=b.y&&p.y<=top}
+function setFullscreen(on){document.body.classList.toggle('fullscreen',on);if(on){const el=document.documentElement;if(el.requestFullscreen){el.requestFullscreen().catch(()=>{});}status('Full-screen view • tap Exit full screen to return');}else{if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});status('Normal viewer view');}}
 try{
- status('Loading PixiJS and Spine 3.8 runtime…');
- const PIXI=await import('https://esm.sh/pixi.js@7.4.3');
- const spineModule=await import('https://esm.sh/pixi-spine@4.0.6?external=pixi.js');
- const Spine=spineModule.Spine;if(!Spine)throw new Error('The Spine runtime loaded, but the Spine display class was not exported.');
- app=new PIXI.Application({resizeTo:window,backgroundColor:0x101522,backgroundAlpha:1,antialias:true,resolution:Math.min(window.devicePixelRatio||1,2),autoDensity:true});
- document.getElementById('stage').appendChild(app.view);
- status('Loading skeleton, atlas and texture pages…');
- const resource=await PIXI.Assets.load('./momiji_home.skel');
- if(!resource?.spineData)throw new Error('No Spine data was returned. Check that the .skel, .atlas and both PNG files are beside index.html.');
+ status('Loading PixiJS and Spine 3.8 runtime…');const PIXI=await import('https://esm.sh/pixi.js@7.4.3');const spineModule=await import('https://esm.sh/pixi-spine@4.0.6?external=pixi.js');const Spine=spineModule.Spine;if(!Spine)throw new Error('The Spine runtime loaded, but the Spine display class was not exported.');
+ app=new PIXI.Application({resizeTo:window,backgroundColor:0x101522,backgroundAlpha:1,antialias:true,resolution:Math.min(window.devicePixelRatio||1,2),autoDensity:true});document.getElementById('stage').appendChild(app.view);
+ status('Loading skeleton, atlas and texture pages…');const resource=await PIXI.Assets.load('./momiji_home.skel');if(!resource?.spineData)throw new Error('No Spine data was returned. Check that the .skel, .atlas and both PNG files are beside index.html.');
  momiji=new Spine(resource.spineData);fitContainer=new PIXI.Container();fitContainer.addChild(momiji);app.stage.addChild(fitContainer);
  const names=momiji.spineData.animations.map(a=>a.name);if(!names.length)throw new Error('The skeleton loaded but contains no animation entries.');
  animationSelect.innerHTML='';for(const name of names){const o=document.createElement('option');o.value=name;o.textContent=name;animationSelect.appendChild(o)}
- animationSelect.disabled=false;playButton.disabled=resetButton.disabled=fitButton.disabled=dragButton.disabled=false;
- // Optional touch/mouse positioning. The button toggles drag mode; it does not
- // interfere with the animation controls or change the Spine skeleton itself.
- dragButton.addEventListener('click',()=>{
-  dragMode=!dragMode;
-  dragButton.textContent=dragMode?'Move L2D: On':'Move L2D: Off';
-  app.view.style.touchAction=dragMode?'none':'manipulation';
-  app.view.style.cursor=dragMode?'grab':'default';
-  status(dragMode?'Drag mode on • drag Momiji anywhere':'Drag mode off');
- });
+ idleAnimation=names.find(n=>!['dev-pat','dev-pat-end'].includes(n)&&/(idle|home|lobby|wait)/i.test(n))||names.find(n=>!['dev-pat','dev-pat-end'].includes(n))||names[0];
+ const bones=momiji.skeleton?.bones||[];headBone=bones.find(b=>/(head|face)/i.test(b.data?.name||b.name||''))||bones.find(b=>/neck/i.test(b.data?.name||b.name||''))||null;
+ if(headBone){headBase={x:headBone.x,y:headBone.y,rotation:headBone.rotation};}
+ animationSelect.disabled=false;playButton.disabled=resetButton.disabled=fitButton.disabled=dragButton.disabled=fullscreenButton.disabled=false;
+ dragButton.addEventListener('click',()=>{dragMode=!dragMode;dragButton.textContent=dragMode?'Move L2D: On':'Move L2D: Off';app.view.style.touchAction=dragMode?'none':'manipulation';app.view.style.cursor=dragMode?'grab':'default';status(dragMode?'Drag mode on • drag Momiji anywhere':'Drag mode off')});
  app.view.addEventListener('pointerdown',event=>{
-  if(!dragMode||!fitContainer)return;
-  dragPointer=event.pointerId;
-  dragStartX=event.clientX;dragStartY=event.clientY;
-  containerStartX=fitContainer.position.x;containerStartY=fitContainer.position.y;
-  app.view.setPointerCapture(event.pointerId);
-  app.view.style.cursor='grabbing';
-  event.preventDefault();
+  if(dragMode){dragPointer=event.pointerId;dragStartX=event.clientX;dragStartY=event.clientY;containerStartX=fitContainer.position.x;containerStartY=fitContainer.position.y;app.view.setPointerCapture(event.pointerId);app.view.style.cursor='grabbing';event.preventDefault();return;}
+  if(!patting&&isHeadTouch(event.clientX,event.clientY)){startPat(event.pointerId);if(app.view.setPointerCapture)app.view.setPointerCapture(event.pointerId);event.preventDefault();}
  });
  app.view.addEventListener('pointermove',event=>{
-  if(!dragMode||dragPointer!==event.pointerId||!fitContainer)return;
-  fitContainer.position.set(containerStartX+(event.clientX-dragStartX),containerStartY+(event.clientY-dragStartY));
-  event.preventDefault();
+  if(dragMode&&dragPointer===event.pointerId){fitContainer.position.set(containerStartX+(event.clientX-dragStartX),containerStartY+(event.clientY-dragStartY));event.preventDefault();return;}
+  if(patting&&patPointer===event.pointerId&&headBone){const dx=event.movementX||0,dy=event.movementY||0;headTargetX=Math.max(-13,Math.min(13,headTargetX+dx*.12));headTargetY=Math.max(-10,Math.min(10,headTargetY+dy*.10));headCurrentRotation=Math.max(-16,Math.min(16,headCurrentRotation+dx*.22));event.preventDefault();}
  });
- const endDrag=event=>{
-  if(dragPointer!==event.pointerId)return;
-  try{if(app.view.hasPointerCapture(event.pointerId))app.view.releasePointerCapture(event.pointerId)}catch(_){}
-  dragPointer=null;
-  app.view.style.cursor=dragMode?'grab':'default';
- };
- app.view.addEventListener('pointerup',endDrag);
- app.view.addEventListener('pointercancel',endDrag);
- animationSelect.addEventListener('change',()=>playAnimation(animationSelect.value));
+ const endPointer=event=>{if(dragPointer===event.pointerId){try{if(app.view.hasPointerCapture(event.pointerId))app.view.releasePointerCapture(event.pointerId)}catch(_){}dragPointer=null;app.view.style.cursor=dragMode?'grab':'default';}if(patting&&patPointer===event.pointerId)endPat();};
+ app.view.addEventListener('pointerup',endPointer);app.view.addEventListener('pointercancel',endPointer);window.addEventListener('blur',()=>{if(patting)endPat()});
+ // Apply small, eased offsets to the detected head/face bone while the user rubs.
+ // This is intentionally limited so it cannot pull the head far out of place.
+ app.ticker.add(()=>{if(!patting||!headBone||!headBase)return;headCurrentX+=(headTargetX-headCurrentX)*.22;headCurrentY+=(headTargetY-headCurrentY)*.22;const rot=headCurrentRotation*.22;headBone.x=headBase.x+headCurrentX;headBone.y=headBase.y+headCurrentY;headBone.rotation=headBase.rotation+rot;});
+ animationSelect.addEventListener('change',()=>{if(patting)endPat();playAnimation(animationSelect.value)});
  playButton.addEventListener('click',()=>{paused=!paused;momiji.state.timeScale=paused?0:1;playButton.textContent=paused?'Play':'Pause';status((paused?'Paused: ':'Playing: ')+currentAnimation)});
- resetButton.addEventListener('click',()=>playAnimation(animationSelect.value));fitButton.addEventListener('click',centerAndFit);
+ resetButton.addEventListener('click',()=>playAnimation(animationSelect.value));fitButton.addEventListener('click',centerAndFit);fullscreenButton.addEventListener('click',()=>setFullscreen(true));exitFullscreenButton.addEventListener('click',()=>setFullscreen(false));
+ document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)document.body.classList.remove('fullscreen')});
  let resizeFrame=0;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{app.renderer.resize(window.innerWidth,window.innerHeight);centerAndFit()})});
- playAnimation(names[0]);app.ticker.addOnce(()=>centerAndFit());
+ playAnimation(idleAnimation);app.ticker.addOnce(()=>centerAndFit());status(`Ready • ${names.length} animations • head bone: ${headBone?.data?.name||headBone?.name||'not detected'} • pat: ${names.includes('dev-pat')?'yes':'not found'} / end: ${names.includes('dev-pat-end')?'yes':'not found'}`);
 }catch(e){showError(e)}
 </script>
 </body></html>
