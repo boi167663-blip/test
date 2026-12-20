@@ -6,123 +6,63 @@
 <title>Momiji Spine 3.8 Test</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-*{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101522;color:#f5f7ff}
-#stage{position:fixed;inset:0;width:100%;height:100%;overflow:hidden}
-#stage canvas{display:block;width:100%;height:100%;touch-action:manipulation}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101522;color:#f5f7ff}
+#stage{position:fixed;inset:0;width:100%;height:100%;overflow:hidden}#stage canvas{display:block;width:100%;height:100%;touch-action:manipulation}
 #panel{position:fixed;z-index:5;left:10px;right:10px;top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid #ffffff24;border-radius:14px;background:#111827ed;backdrop-filter:blur(12px)}
-button,select{font:inherit;color:#f5f7ff;background:#283449;border:1px solid #ffffff30;border-radius:9px;padding:8px 11px;max-width:100%}
-button:disabled,select:disabled{opacity:.45}
-#status{font-size:12px;color:#d7e0f1;flex:1 1 100%;min-height:18px;overflow-wrap:anywhere}
-#hint{position:fixed;bottom:10px;left:10px;right:10px;text-align:center;color:#c6d0e4;font-size:12px;text-shadow:0 1px 4px #000;pointer-events:none}
+button,select{font:inherit;color:#f5f7ff;background:#283449;border:1px solid #ffffff30;border-radius:9px;padding:8px 11px;max-width:100%}button:disabled,select:disabled{opacity:.45}
+#status{font-size:12px;color:#d7e0f1;flex:1 1 100%;min-height:18px;overflow-wrap:anywhere}#hint{position:fixed;bottom:10px;left:10px;right:10px;text-align:center;color:#c6d0e4;font-size:12px;text-shadow:0 1px 4px #000;pointer-events:none}
 #error{display:none;position:fixed;z-index:10;left:10px;right:10px;bottom:42px;max-height:34vh;overflow:auto;padding:12px;border:1px solid #ff7777;background:#351c27;color:#fff;border-radius:12px;font-size:12px;white-space:pre-wrap}
 </style>
 </head>
 <body>
 <div id="stage"></div>
-<div id="panel">
-  <strong>Momiji • Spine 3.8 test</strong>
-  <select id="animation" disabled aria-label="Animation"><option>Loading…</option></select>
-  <button id="play" disabled>Pause</button>
-  <button id="reset" disabled>Restart</button>
-  <button id="fit" disabled>Recenter</button>
-  <div id="status">Starting renderer…</div>
-</div>
-<div id="error"></div>
-<div id="hint">Keep index.html, the .skel, .atlas and both original PNGs together in the same folder.</div>
+<div id="panel"><strong>Momiji • Spine 3.8 test</strong><select id="animation" disabled aria-label="Animation"><option>Loading…</option></select><button id="play" disabled>Pause</button><button id="reset" disabled>Restart</button><button id="fit" disabled>Recenter</button><div id="status">Starting renderer…</div></div>
+<div id="error"></div><div id="hint">Keep index.html, the .skel, .atlas and both original PNGs together in the same folder.</div>
 <script type="module">
-const statusEl=document.getElementById('status');
-const errorEl=document.getElementById('error');
-const animationSelect=document.getElementById('animation');
-const playButton=document.getElementById('play');
-const resetButton=document.getElementById('reset');
-const fitButton=document.getElementById('fit');
-let app=null, momiji=null, fitContainer=null, paused=false, currentAnimation='';
-function status(message){statusEl.textContent=message;}
-function showError(error){
-  console.error(error);
-  const message=error?.stack||error?.message||String(error);
-  errorEl.style.display='block';
-  errorEl.textContent='Loading error:\n'+message;
-  status('Could not load Momiji. See error details below.');
-}
+const statusEl=document.getElementById('status'),errorEl=document.getElementById('error'),animationSelect=document.getElementById('animation'),playButton=document.getElementById('play'),resetButton=document.getElementById('reset'),fitButton=document.getElementById('fit');
+let app=null,momiji=null,fitContainer=null,paused=false,currentAnimation='';
+function status(s){statusEl.textContent=s}
+function showError(e){console.error(e);errorEl.style.display='block';errorEl.textContent='Loading error:\n'+(e?.stack||e?.message||String(e));status('Could not load Momiji. See error details below.')}
 function centerAndFit(){
-  if(!app||!momiji||!fitContainer)return;
-  try{
-    // Measure the Spine display object without assigning a pivot to it.
-    momiji.position.set(0,0);
-    momiji.scale.set(1);
-    momiji.pivot.set(0,0);
-    momiji.updateTransform();
-    const bounds=momiji.getLocalBounds();
-    if(!bounds||!Number.isFinite(bounds.x)||!Number.isFinite(bounds.y)||!Number.isFinite(bounds.width)||!Number.isFinite(bounds.height)||bounds.width<=0||bounds.height<=0){
-      status('Model loaded, but its visible bounds are empty.');
-      return;
-    }
-    const width=app.renderer.width;
-    const height=app.renderer.height;
-    const topSafe=Math.min(145,Math.max(92,height*.17));
-    const bottomSafe=35;
-    const availableWidth=width*.92;
-    const availableHeight=Math.max(100,height-topSafe-bottomSafe);
-    const scale=Math.min(availableWidth/bounds.width,availableHeight/bounds.height);
-    // Move the measured centre to the origin inside the wrapper.
-    momiji.position.set(-(bounds.x+bounds.width/2),-(bounds.y+bounds.height/2));
-    // Only the wrapper is centred/scaled. This avoids Spine pivot quirks.
-    fitContainer.scale.set(scale);
-    fitContainer.position.set(width/2,topSafe+(height-topSafe+bottomSafe)/2);
-    fitContainer.visible=true;
-    status(`Recentered • ${Math.round(bounds.width)} × ${Math.round(bounds.height)} source units • scale ${scale.toFixed(3)}`);
-  }catch(error){showError(error);}
+ if(!app||!momiji||!fitContainer)return;
+ try{
+  // Reset the wrapper before measuring the Spine object's actual rendered bounds in canvas coordinates.
+  fitContainer.position.set(0,0);fitContainer.scale.set(1);momiji.position.set(0,0);momiji.pivot.set(0,0);momiji.scale.set(1);
+  app.stage.updateTransform();momiji.updateTransform();
+  const b=momiji.getBounds();
+  if(!b||![b.x,b.y,b.width,b.height].every(Number.isFinite)||b.width<1||b.height<1){status('Waiting for visible Spine bounds…');return}
+  const w=app.renderer.width,h=app.renderer.height;
+  const safeTop=Math.min(145,Math.max(90,h*.17)),safeBottom=32;
+  const usableW=w*.94,usableH=Math.max(100,h-safeTop-safeBottom);
+  const scale=Math.min(usableW/b.width,usableH/b.height);
+  const targetX=w/2,targetY=safeTop+(h-safeTop-safeBottom)/2;
+  // Scale and translate the parent using the measured global centre; leave the Spine pivot untouched.
+  fitContainer.scale.set(scale);
+  fitContainer.position.set(targetX-(b.x+b.width/2)*scale,targetY-(b.y+b.height/2)*scale);
+  fitContainer.visible=true;
+  status(`Centered using rendered bounds • ${Math.round(b.width)} × ${Math.round(b.height)} • scale ${scale.toFixed(3)}`);
+ }catch(e){showError(e)}
 }
-function playAnimation(name){
-  if(!momiji||!name)return;
-  currentAnimation=name;
-  momiji.state.setAnimation(0,name,true);
-  momiji.state.timeScale=1;
-  paused=false;
-  playButton.textContent='Pause';
-  status('Playing animation: '+name);
-  requestAnimationFrame(centerAndFit);
-}
+function playAnimation(name){if(!momiji||!name)return;currentAnimation=name;momiji.state.setAnimation(0,name,true);momiji.state.timeScale=1;paused=false;playButton.textContent='Pause';status('Playing animation: '+name);requestAnimationFrame(()=>requestAnimationFrame(centerAndFit))}
 try{
-  status('Loading PixiJS and Spine 3.8 runtime…');
-  const PIXI=await import('https://esm.sh/pixi.js@7.4.3');
-  const spineModule=await import('https://esm.sh/pixi-spine@4.0.6?external=pixi.js');
-  const Spine=spineModule.Spine;
-  if(!Spine)throw new Error('The Spine runtime loaded, but the Spine display class was not exported.');
-  app=new PIXI.Application({resizeTo:window,backgroundColor:0x101522,backgroundAlpha:1,antialias:true,resolution:Math.min(window.devicePixelRatio||1,2),autoDensity:true});
-  document.getElementById('stage').appendChild(app.view);
-  status('Loading skeleton, atlas and texture pages…');
-  const resource=await PIXI.Assets.load('./momiji_home.skel');
-  if(!resource?.spineData)throw new Error('No Spine data was returned. Confirm all filenames match the atlas and that GitHub Pages uploaded the .skel, .atlas and both PNGs.');
-  momiji=new Spine(resource.spineData);
-  fitContainer=new PIXI.Container();
-  fitContainer.visible=false;
-  fitContainer.addChild(momiji);
-  app.stage.addChild(fitContainer);
-  const names=momiji.spineData.animations.map(animation=>animation.name);
-  if(!names.length)throw new Error('The skeleton loaded but contains no animation entries.');
-  animationSelect.innerHTML='';
-  for(const name of names){const option=document.createElement('option');option.value=name;option.textContent=name;animationSelect.appendChild(option);}
-  animationSelect.disabled=false;
-  playButton.disabled=resetButton.disabled=fitButton.disabled=false;
-  animationSelect.addEventListener('change',()=>playAnimation(animationSelect.value));
-  playButton.addEventListener('click',()=>{
-    paused=!paused;
-    momiji.state.timeScale=paused?0:1;
-    playButton.textContent=paused?'Play':'Pause';
-    status((paused?'Paused: ':'Playing: ')+currentAnimation);
-  });
-  resetButton.addEventListener('click',()=>playAnimation(animationSelect.value));
-  fitButton.addEventListener('click',centerAndFit);
-  window.addEventListener('resize',()=>{
-    app.renderer.resize(window.innerWidth,window.innerHeight);
-    requestAnimationFrame(centerAndFit);
-  });
-  playAnimation(names[0]);
-  app.ticker.addOnce(()=>requestAnimationFrame(centerAndFit));
-}catch(error){showError(error);}
+ status('Loading PixiJS and Spine 3.8 runtime…');
+ const PIXI=await import('https://esm.sh/pixi.js@7.4.3');
+ const spineModule=await import('https://esm.sh/pixi-spine@4.0.6?external=pixi.js');
+ const Spine=spineModule.Spine;if(!Spine)throw new Error('The Spine runtime loaded, but the Spine display class was not exported.');
+ app=new PIXI.Application({resizeTo:window,backgroundColor:0x101522,backgroundAlpha:1,antialias:true,resolution:Math.min(window.devicePixelRatio||1,2),autoDensity:true});
+ document.getElementById('stage').appendChild(app.view);
+ status('Loading skeleton, atlas and texture pages…');
+ const resource=await PIXI.Assets.load('./momiji_home.skel');
+ if(!resource?.spineData)throw new Error('No Spine data was returned. Check that the .skel, .atlas and both PNG files are beside index.html.');
+ momiji=new Spine(resource.spineData);fitContainer=new PIXI.Container();fitContainer.addChild(momiji);app.stage.addChild(fitContainer);
+ const names=momiji.spineData.animations.map(a=>a.name);if(!names.length)throw new Error('The skeleton loaded but contains no animation entries.');
+ animationSelect.innerHTML='';for(const name of names){const o=document.createElement('option');o.value=name;o.textContent=name;animationSelect.appendChild(o)}
+ animationSelect.disabled=false;playButton.disabled=resetButton.disabled=fitButton.disabled=false;
+ animationSelect.addEventListener('change',()=>playAnimation(animationSelect.value));
+ playButton.addEventListener('click',()=>{paused=!paused;momiji.state.timeScale=paused?0:1;playButton.textContent=paused?'Play':'Pause';status((paused?'Paused: ':'Playing: ')+currentAnimation)});
+ resetButton.addEventListener('click',()=>playAnimation(animationSelect.value));fitButton.addEventListener('click',centerAndFit);
+ let resizeFrame=0;window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{app.renderer.resize(window.innerWidth,window.innerHeight);centerAndFit()})});
+ playAnimation(names[0]);app.ticker.addOnce(()=>requestAnimationFrame(centerAndFit));
+}catch(e){showError(e)}
 </script>
-</body>
-</html>
+</body></html>
