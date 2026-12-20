@@ -16,11 +16,11 @@ button,select{font:inherit;color:#f5f7ff;background:#283449;border:1px solid #ff
 </head>
 <body>
 <div id="stage"></div>
-<div id="panel"><strong>Momiji • Spine 3.8 test</strong><select id="animation" disabled aria-label="Animation"><option>Loading…</option></select><button id="play" disabled>Pause</button><button id="reset" disabled>Restart</button><button id="fit" disabled>Recenter</button><div id="status">Starting renderer…</div></div>
+<div id="panel"><strong>Momiji • Spine 3.8 test</strong><select id="animation" disabled aria-label="Animation"><option>Loading…</option></select><button id="play" disabled>Pause</button><button id="reset" disabled>Restart</button><button id="fit" disabled>Recenter</button><button id="drag" disabled>Move L2D: Off</button><div id="status">Starting renderer…</div></div>
 <div id="error"></div><div id="hint">Keep index.html, the .skel, .atlas and both original PNGs together in the same folder.</div>
 <script type="module">
-const statusEl=document.getElementById('status'),errorEl=document.getElementById('error'),animationSelect=document.getElementById('animation'),playButton=document.getElementById('play'),resetButton=document.getElementById('reset'),fitButton=document.getElementById('fit');
-let app=null,momiji=null,fitContainer=null,paused=false,currentAnimation='';
+const statusEl=document.getElementById('status'),errorEl=document.getElementById('error'),animationSelect=document.getElementById('animation'),playButton=document.getElementById('play'),resetButton=document.getElementById('reset'),fitButton=document.getElementById('fit'),dragButton=document.getElementById('drag');
+let app=null,momiji=null,fitContainer=null,paused=false,currentAnimation='',dragMode=false,dragPointer=null,dragStartX=0,dragStartY=0,containerStartX=0,containerStartY=0;
 function status(s){statusEl.textContent=s}
 function showError(e){console.error(e);errorEl.style.display='block';errorEl.textContent='Loading error:\n'+(e?.stack||e?.message||String(e));status('Could not load Momiji. See error details below.')}
 function centerAndFit(){
@@ -62,7 +62,38 @@ try{
  momiji=new Spine(resource.spineData);fitContainer=new PIXI.Container();fitContainer.addChild(momiji);app.stage.addChild(fitContainer);
  const names=momiji.spineData.animations.map(a=>a.name);if(!names.length)throw new Error('The skeleton loaded but contains no animation entries.');
  animationSelect.innerHTML='';for(const name of names){const o=document.createElement('option');o.value=name;o.textContent=name;animationSelect.appendChild(o)}
- animationSelect.disabled=false;playButton.disabled=resetButton.disabled=fitButton.disabled=false;
+ animationSelect.disabled=false;playButton.disabled=resetButton.disabled=fitButton.disabled=dragButton.disabled=false;
+ // Optional touch/mouse positioning. The button toggles drag mode; it does not
+ // interfere with the animation controls or change the Spine skeleton itself.
+ dragButton.addEventListener('click',()=>{
+  dragMode=!dragMode;
+  dragButton.textContent=dragMode?'Move L2D: On':'Move L2D: Off';
+  app.view.style.touchAction=dragMode?'none':'manipulation';
+  app.view.style.cursor=dragMode?'grab':'default';
+  status(dragMode?'Drag mode on • drag Momiji anywhere':'Drag mode off');
+ });
+ app.view.addEventListener('pointerdown',event=>{
+  if(!dragMode||!fitContainer)return;
+  dragPointer=event.pointerId;
+  dragStartX=event.clientX;dragStartY=event.clientY;
+  containerStartX=fitContainer.position.x;containerStartY=fitContainer.position.y;
+  app.view.setPointerCapture(event.pointerId);
+  app.view.style.cursor='grabbing';
+  event.preventDefault();
+ });
+ app.view.addEventListener('pointermove',event=>{
+  if(!dragMode||dragPointer!==event.pointerId||!fitContainer)return;
+  fitContainer.position.set(containerStartX+(event.clientX-dragStartX),containerStartY+(event.clientY-dragStartY));
+  event.preventDefault();
+ });
+ const endDrag=event=>{
+  if(dragPointer!==event.pointerId)return;
+  try{if(app.view.hasPointerCapture(event.pointerId))app.view.releasePointerCapture(event.pointerId)}catch(_){}
+  dragPointer=null;
+  app.view.style.cursor=dragMode?'grab':'default';
+ };
+ app.view.addEventListener('pointerup',endDrag);
+ app.view.addEventListener('pointercancel',endDrag);
  animationSelect.addEventListener('change',()=>playAnimation(animationSelect.value));
  playButton.addEventListener('click',()=>{paused=!paused;momiji.state.timeScale=paused?0:1;playButton.textContent=paused?'Play':'Pause';status((paused?'Paused: ':'Playing: ')+currentAnimation)});
  resetButton.addEventListener('click',()=>playAnimation(animationSelect.value));fitButton.addEventListener('click',centerAndFit);
