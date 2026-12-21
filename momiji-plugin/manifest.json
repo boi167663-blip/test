@@ -1,0 +1,12 @@
+
+{
+  "name": "Momiji Pet",
+  "description": "Displays Momiji in the Discord message area.",
+  "authors": [
+    {
+      "name": "Personal"
+    }
+  ],
+  "version": "0.1.0",
+  "main": "index.js"
+}
