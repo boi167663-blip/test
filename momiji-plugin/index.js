@@ -1,15 +1,17 @@
 
-vendetta => {
-    const React = vendetta.common.React;
-    const RN = vendetta.common.ReactNative;
-    const metro = vendetta.metro;
+({
+    onLoad() {
+        const React = vendetta.common.React;
+        const RN = vendetta.common.ReactNative;
+        const metro = vendetta.metro;
+        const patcher = vendetta.patcher;
 
-    let patcher = vendetta.patcher;
+        vendetta.logger?.log?.("[Momiji Pet] Starting plugin...");
 
-    const BASE =
-        "https://raw.githubusercontent.com/boi167663-blip/test/main/";
+        const BASE =
+            "https://raw.githubusercontent.com/boi167663-blip/test/main/";
 
-    const HTML = `
+        const HTML = `
 <!DOCTYPE html>
 <html>
 <head>
@@ -81,32 +83,37 @@ canvas {
         if (idle) {
             momiji.state.setAnimation(0, idle.name, true);
         }
+
+        window.ReactNativeWebView?.postMessage("Momiji rendered");
     } catch (error) {
         document.body.innerHTML =
             "<p style='color:white'>Momiji failed to load.</p>";
+
+        window.ReactNativeWebView?.postMessage(
+            "Momiji error: " + error.message
+        );
     }
 })();
 </script>
 </body>
 </html>`;
 
-    function findMessages() {
-        let result = metro.findByFilePath(
-            "modules/messages/native/Messages.tsx",
-            true
-        );
-
-        if (!result) {
-            result = metro.findByFilePath(
-                "modules/messages/native/MessagesRenderer.tsx",
+        function findMessages() {
+            let result = metro.findByFilePath(
+                "modules/messages/native/Messages.tsx",
                 true
             );
+
+            if (!result) {
+                result = metro.findByFilePath(
+                    "modules/messages/native/MessagesRenderer.tsx",
+                    true
+                );
+            }
+
+            return result;
         }
 
-        return result;
-    }
-
-    function onLoad() {
         const WebView =
             metro.findByProps("WebView", "getWebViewProxy")?.WebView
             || metro.findByName("WebView")
@@ -114,9 +121,17 @@ canvas {
 
         const Messages = findMessages();
 
+        vendetta.logger?.log?.(
+            "[Momiji Pet] WebView found: " + !!WebView
+        );
+
+        vendetta.logger?.log?.(
+            "[Momiji Pet] Messages module found: " + !!Messages
+        );
+
         if (!WebView || !Messages) {
             vendetta.logger?.error?.(
-                "Momiji Pet: Could not find WebView or Messages."
+                "[Momiji Pet] Could not find WebView or Messages."
             );
             return;
         }
@@ -128,7 +143,7 @@ canvas {
 
         if (!target || typeof target.render !== "function") {
             vendetta.logger?.error?.(
-                "Momiji Pet: Message renderer was not found."
+                "[Momiji Pet] Message renderer was not found."
             );
             return;
         }
@@ -167,11 +182,12 @@ canvas {
             );
         });
 
-        vendetta.logger?.log?.("Momiji Pet loaded.");
-    }
+        vendetta.logger?.log?.(
+            "[Momiji Pet] Message renderer patched!"
+        );
+    },
 
-    return {
-        onLoad,
-        onUnload() {}
-    };
-}
+    onUnload() {
+        vendetta.logger?.log?.("[Momiji Pet] Unloaded.");
+    }
+})
